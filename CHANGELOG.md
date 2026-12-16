@@ -37,6 +37,12 @@ releases until it stabilizes.
   the request key.
 - **Send guard.** A round is sent only in Task mode on Neon. The sender re-checks both right before
   Submit, and otherwise fails the round without sending it.
+- **Parallel rounds.** Each round is its own Task chat, which keeps running when the next round opens
+  a new chat, the way consults once ran in separate browser tabs. The sender submits rounds one after
+  another and never waits for an answer, so up to `GC_PARALLEL` (3) run at once; the rest queue in
+  fire order. Any number of agents and nested subagents may fire and await at the same time, and two
+  of them firing one request key at the same moment queue a single round. Gemini reports a round it
+  cannot answer by writing `<rid>.failed`, which `await` returns as the failure reason.
 - **Local evidence through WebCodex.** `--mention webcodex` names the user's WebCodex connector in the
   kick, which is how Gemini attaches a local MCP server to a turn. `webcodex_stdio.py` bridges
   Gemini's stdio MCP to WebCodex's HTTP endpoint and copies `structuredContent` into `content`,

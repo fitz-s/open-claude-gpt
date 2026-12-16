@@ -10,8 +10,13 @@ ChatGPT lane (own queue, own sender, own skill).
 A round: fire writes exchange/inbox/<rid>.md. The daemon opens a NEW chat in the Gemini window,
 switches it to Task mode, selects Neon, puts a short kick into the prompt box through the
 accessibility API and presses Submit; it re-checks Task mode and Neon right before Submit and never
-sends otherwise. Gemini reads the request, researches, writes outbox/<rid>.md and replies "DONE <rid>".
+sends otherwise. Gemini reads the request, researches and writes outbox/<rid>.md (or <rid>.failed).
 Nothing is clicked with the pointer and the Gemini window is never raised.
+
+Rounds run in parallel: each is its own Task chat, which keeps running in the background when the
+next round opens a new chat, the way consults once ran in separate browser tabs. The daemon sends one
+at a time (one window, one prompt box) and never waits for an answer, so up to PARALLEL rounds are in
+flight at once. Any number of agents may fire and await concurrently; each holds only its own rid.
 
 The exchange lives under /private/tmp because a Gemini Task sandbox can always read and write /tmp;
 connected folders are per chat, so any other path would need connecting in every new chat.
@@ -33,8 +38,12 @@ X = os.environ.get("GC_EXCHANGE", "/private/tmp/gemini-exchange")
 INBOX, OUTBOX, STATE = (os.path.join(X, d) for d in ("inbox", "outbox", "state"))
 GAX = os.environ.get("GC_GAX", os.path.expanduser("~/.local/share/gemini-consult/gax"))
 DEADLINE_S = int(os.environ.get("GC_DEADLINE_S", "3600"))
+# Rounds in flight. Google caps an account at 15 running tasks (support.google.com/gemini/answer/17094507);
+# 3 leaves most of that, and of the plan's compute limit, to the user's own tasks and schedules.
+PARALLEL = int(os.environ.get("GC_PARALLEL", "3"))
 MODEL = "Neon"                                              # the only model a round is ever sent on
-TASK_PLACEHOLDERS = ("Assign a task", "Describe a task")   # Task mode's prompt box; Chat mode reads "Ask Gemini"
+TASK_PLACEHOLDERS = ("Assign a task", "Describe a task")   # an empty Task chat's prompt box
+CHAT_PLACEHOLDER = "Ask Gemini"                             # Chat mode; a running Task chat reads "What's next?"
 PICKER = ", Choose model"                                   # the model button reads "<model>, Choose model"
 
 # The request file: the one fixed prompt every round carries, so --task holds only the question.
@@ -87,7 +96,8 @@ answered, and that nothing UNVERIFIED is stated as fact.
 KICK = """Claude Code request {rid}. Use your maximum reasoning effort and thinking depth for this task.
 1. Read {inbox}/{rid}.md (under /tmp, which this task can always read) and do what it asks.
 2. Write the complete answer as Markdown to {outbox}/{rid}.md.tmp, then rename it to {outbox}/{rid}.md.
-3. In this chat reply only "DONE {rid}", or "FAILED {rid}: <reason>".{apps}"""
+3. If you cannot answer, write the reason to {outbox}/{rid}.failed instead.
+4. In this chat reply only "DONE {rid}".{apps}"""
 
 
 def envelope(**kw):
@@ -116,10 +126,21 @@ def _set_state(rid, **kw):
     return s
 
 
+def _failure(rid):
+    """Gemini's own reason when it could not answer (outbox/<rid>.failed), else None."""
+    try:
+        with open(_paths(rid)[1][:-3] + ".failed", encoding="utf-8") as f:
+            return "Gemini: " + f.read().strip()[:500]
+    except OSError:
+        return None
+
+
 def _status(rid):
     q, a, _ = _paths(rid)
     if os.path.exists(a):
         return "answered"
+    if _failure(rid):
+        return "failed"
     s = _state(rid)
     if not os.path.exists(q) and not s:
         return "not_found"
@@ -151,11 +172,23 @@ def cmd_fire(a) -> int:
                 envelope(ok=False, code="request_key_conflict", rid=prior["rid"],
                          detail="this request key already names a different question")
                 return 2
-            envelope(ok=True, code="ok", rid=prior["rid"], state=_status(prior["rid"]), idempotent=True,
+            st = _status(prior["rid"])
+            envelope(ok=True, code="ok", rid=prior["rid"], state="queued" if st == "not_found" else st, idempotent=True,
                      next_command=f"python3 {__file__} await --rid {prior['rid']}")
             return 0
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d-%H%M%S")
     rid = f"GC-{stamp}-{body_key[:6]}"
+    if key_path:
+        # Claim the key atomically: of two agents firing the same key at once, exactly one queues.
+        tmp = f"{key_path}.{os.getpid()}"
+        with open(tmp, "w") as f:
+            json.dump({"rid": rid, "body": body_key}, f)
+        try:
+            os.link(tmp, key_path)
+        except FileExistsError:
+            os.unlink(tmp)
+            return cmd_fire(a)
+        os.unlink(tmp)
     q = _paths(rid)[0]
     if files:
         # Copied under /private/tmp, which the Task sandbox reads without a connected folder.
@@ -171,8 +204,6 @@ def cmd_fire(a) -> int:
                                 today=datetime.date.today().strftime("%A %-d %B %Y")))
     os.replace(q + ".tmp", q)
     _set_state(rid, state="queued", created=time.time(), title=a.title, mentions=mentions)
-    if key_path:
-        json.dump({"rid": rid, "body": body_key}, open(key_path, "w"))
     envelope(ok=True, code="ok", rid=rid, state="queued", question_path=q,
              next_command=f"python3 {__file__} await --rid {rid}")
     return 0
@@ -196,7 +227,7 @@ def cmd_await(a) -> int:
                      model=s.get("model"), **_timing(s))
             return 0
         if st in ("failed", "not_found"):
-            envelope(ok=False, code=st, rid=a.rid, detail=s.get("detail"))
+            envelope(ok=False, code=st, rid=a.rid, detail=_failure(a.rid) or s.get("detail"))
             return 1
         if time.time() > end:
             envelope(ok=False, code="still_running", rid=a.rid, state=st,
@@ -242,17 +273,38 @@ def _task_mode():
     return _gax("placeholder")[1] in TASK_PLACEHOLDERS
 
 
-def _next_queued():
-    rids = sorted(f[:-3] for f in os.listdir(INBOX) if f.startswith("GC-") and f.endswith(".md"))
-    return next((r for r in rids if _status(r) == "queued"), None)
+def _rids():
+    return sorted(f[:-3] for f in os.listdir(INBOX) if f.startswith("GC-") and f.endswith(".md"))
 
 
-def run_one(rid) -> str:
-    """Send one round and wait for its answer file. Returns the final state."""
+def _sweep() -> int:
+    """Close the rounds in flight that have ended; return how many are still running."""
+    running = 0
+    for rid in _rids():
+        s = _state(rid)
+        if s.get("state") != "sent":
+            continue
+        st = _status(rid)
+        if st == "answered":
+            _set_state(rid, state="answered", answered=time.time())
+        elif st == "failed":
+            _set_state(rid, state="failed", detail=_failure(rid))
+        elif time.time() > s["sent"] + DEADLINE_S:
+            _set_state(rid, state="failed", detail=f"no answer file within {DEADLINE_S}s")
+        else:
+            running += 1
+            continue
+        print(f"{time.strftime('%F %T')} {rid} -> {_state(rid)['state']}", flush=True)
+    return running
+
+
+def send(rid) -> str:
+    """Open a new Task chat and send one round; never waits for its answer. Returns the new state."""
     rc, out = _gax("busy")
-    if out == "busy":
-        return _set_state(rid, state="queued", detail="Gemini is running another task; retrying")["state"]
-    if out != "idle":
+    if out == "busy" and _gax("placeholder")[1] == CHAT_PLACEHOLDER:
+        # A Chat-mode reply is streaming in the window: the user's own, never one of ours.
+        return _set_state(rid, state="queued", detail="a Gemini chat reply is streaming; retrying")["state"]
+    if out not in ("busy", "idle"):
         return _set_state(rid, state="queued", detail=f"cannot drive Gemini ({out}); retrying")["state"]
     rc, out = _gax("press", "New chat")
     if rc:
@@ -281,17 +333,7 @@ def run_one(rid) -> str:
     rc, out = _gax("submit")
     if rc or out != "submitted":
         return _set_state(rid, state="failed", detail=f"submit: {out}")["state"]
-    _set_state(rid, state="sent", sent=time.time(), model=got, detail="")
-    end = time.time() + DEADLINE_S
-    while time.time() < end:
-        if os.path.exists(_paths(rid)[1]):
-            return _set_state(rid, state="answered", answered=time.time())["state"]
-        text = _gax("text")[1]
-        if f"FAILED {rid}" in text:
-            line = next((l for l in text.splitlines() if f"FAILED {rid}" in l), "")
-            return _set_state(rid, state="failed", detail=line[:300])["state"]
-        time.sleep(10)
-    return _set_state(rid, state="failed", detail=f"no answer file within {DEADLINE_S}s")["state"]
+    return _set_state(rid, state="sent", sent=time.time(), model=got, detail="")["state"]
 
 
 def cmd_daemon(a) -> int:
@@ -304,13 +346,14 @@ def cmd_daemon(a) -> int:
         print("gemini-consult daemon already running", file=sys.stderr)
         return 1
     while True:
-        rid = _next_queued()
-        if rid:
-            got = run_one(rid)
-            print(f"{time.strftime('%F %T')} {rid} -> {got}", flush=True)
+        running = _sweep()
+        queued = sorted((r for r in _rids() if _status(r) == "queued"), key=lambda r: _state(r).get("created", 0))
+        if queued and running < PARALLEL:
+            got = send(queued[0])
+            print(f"{time.strftime('%F %T')} {queued[0]} -> {got}", flush=True)
             if got == "queued":
-                time.sleep(30)          # Gemini busy or not drivable; try again later
-        elif a.once:
+                time.sleep(30)          # Gemini not drivable right now; try again later
+        elif a.once and not queued and not running:
             return 0
         else:
             time.sleep(5)
@@ -330,7 +373,7 @@ def main() -> int:
     w.add_argument("--rid", required=True)
     w.add_argument("--timeout", type=int, default=DEADLINE_S + 300)
     d = sub.add_parser("daemon")
-    d.add_argument("--once", action="store_true")
+    d.add_argument("--once", action="store_true", help="exit once nothing is queued or in flight")
     a = ap.parse_args()
     return {"fire": cmd_fire, "await": cmd_await, "daemon": cmd_daemon}[a.cmd](a)
 

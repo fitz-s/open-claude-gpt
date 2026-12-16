@@ -8,7 +8,6 @@
 //   gax menu <menu> <item>       AXPress a menu-bar item (View > Switch to Task)
 //   gax placeholder              the prompt box's description: "Assign a task" in Task mode (read-only)
 //   gax busy                     "busy" while a Stop response button is shown, else "idle" (read-only)
-//   gax text                     the conversation's static text, in reading order (read-only)
 //   gax host <exe> [args]        run <exe> as a child, so it inherits this binary's Accessibility grant
 import ApplicationServices
 import Foundation
@@ -93,9 +92,5 @@ case "placeholder":
   print(str(ta, kAXDescriptionAttribute))
 case "busy":
   print(find({ str($0, kAXRoleAttribute) == "AXButton" && str($0, kAXDescriptionAttribute) == "Stop response" }) != nil ? "busy" : "idle")
-case "text":
-  walk(mainWindow(), 0, 80) { e, _ in
-    if str(e, kAXRoleAttribute) == "AXStaticText" { let v = str(e, kAXValueAttribute); if !v.isEmpty { print(v) } }
-    return true }
-default: fail("usage: gax dump|press|menu|settext|submit|placeholder|busy|text")
+default: fail("usage: gax dump|press|menu|settext|submit|placeholder|busy|host")
 }

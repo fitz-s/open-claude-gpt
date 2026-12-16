@@ -38,8 +38,11 @@ python3 ~/.claude/skills/gemini-consult/scripts/gc.py await --rid <rid>
 ```
 
 The last stdout line is one JSON envelope: `ok`, `rid`, `state`, and on success `answer_path`,
-`model` (always `Neon`) and `working_s`. `code: failed` carries `detail`: report it, do not re-fire
-in a loop. `still_running`: re-arm the same await.
+`model` (always `Neon`) and `working_s`. `code: failed` carries `detail` (Gemini's own reason when it
+gave up): report it, do not re-fire in a loop. `still_running`: re-arm the same await.
+
+Any agent, subagent or nested subagent may fire and await at the same time: each round is its own
+Task chat in Gemini, and each caller holds only its own rid.
 
 ## Write `--task`
 
@@ -62,4 +65,6 @@ easy or too vague: sharpen the sub-questions and ask again.
   unsent. Task mode has no thinking-level control, so the template's effort cue is the only lever.
 - Gemini has Google Search, full-page reading, background subagents, a cloud sandbox and the
   exchange folder. Deep Research mode is not callable from Task mode.
-- One round runs at a time; others queue in order.
+- Up to 3 rounds run at once (`GC_PARALLEL`), each in its own Task chat; more queue in fire order.
+  The sender submits them one after another, a few seconds apart. Google caps an account at 15
+  running tasks, the user's own included, and rounds draw on the plan's compute limit.

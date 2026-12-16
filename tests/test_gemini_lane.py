@@ -1,4 +1,5 @@
-"""The Gemini research lane (gemini/): queueing, idempotency, the fixed prompt, and the send guard.
+"""The Gemini research lane (gemini/): queueing, idempotency, the fixed prompt, the send guard and
+parallel rounds.
 
 No Gemini app is involved: the accessibility driver is replaced by a stub that plays the app's
 side, so the daemon's send path (Task mode, Neon, re-check before Submit) runs end to end offline."""
@@ -8,6 +9,7 @@ import os
 import stat
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -83,7 +85,7 @@ st = json.load(open(st_path))
 cmd = sys.argv[1]
 log = st.setdefault("log", []); log.append(sys.argv[1:])
 out = ""
-if cmd == "busy": out = "idle"
+if cmd == "busy": out = "busy" if st["mode"] == "running" or st.get("chat_streaming") else "idle"
 elif cmd == "press":
     t = sys.argv[2]
     if t == "New chat": st["mode"] = st.get("new_chat_mode", "chat"); out = "pressed"
@@ -91,7 +93,7 @@ elif cmd == "press":
     elif t.startswith("Deeper analysis, 4 "): st["model"] = t.split(" 4 ")[1] if not st.get("model_stuck") else st["model"]; out = "pressed"
     else: out = "pressed"
 elif cmd == "menu": st["mode"] = "task" if not st.get("task_stuck") else st["mode"]; out = "pressed"
-elif cmd == "placeholder": out = "Assign a task" if st["mode"] == "task" else "Ask Gemini"
+elif cmd == "placeholder": out = {"task": "Assign a task", "running": "What's next?"}.get(st["mode"], "Ask Gemini")
 elif cmd == "dump":
     label = st["model"] + ("" if st["mode"] == "task" else " High")
     out = "AXButton||%s, Choose model|\n" % label
@@ -99,10 +101,11 @@ elif cmd == "dump":
         out += "AXButton||Everyday help, 4 Hydrogen|\nAXButton||Deeper analysis, 4 Neon|\n"
 elif cmd == "settext": st["kick"] = open(sys.argv[2]).read(); out = "set %d chars" % len(st["kick"])
 elif cmd == "submit":
-    st["submitted"] = {"mode": st["mode"], "model": st["model"]}; out = "submitted"
+    st["submitted"] = {"mode": st["mode"], "model": st["model"]}; st["mode"] = "running"; out = "submitted"
     rid = st["kick"].split()[3].rstrip(".")
-    open(os.path.join(st["outbox"], rid + ".md"), "w").write("answer")
-elif cmd == "text": out = ""
+    st.setdefault("sent", []).append(rid)
+    if st.get("answer_now", True):
+        open(os.path.join(st["outbox"], rid + ".md"), "w").write("answer")
 json.dump(st, open(st_path, "w"))
 print(out)
 '''
@@ -130,8 +133,9 @@ def test_daemon_sends_only_in_task_mode_on_neon(tmp_path, monkeypatch, app):
     gax, read, _ = app
     _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "d1")
     m = load(tmp_path, monkeypatch, gax)
-    assert m.run_one(env["rid"]) == "answered"
+    assert m.send(env["rid"]) == "sent"
     assert read()["submitted"] == {"mode": "task", "model": "Neon"}
+    assert m._sweep() == 0 and m._state(env["rid"])["state"] == "answered"
     assert m._state(env["rid"])["model"] == "Neon"
 
 
@@ -140,7 +144,7 @@ def test_daemon_refuses_to_send_when_neon_cannot_be_selected(tmp_path, monkeypat
     set_(model_stuck=True)
     _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "d2")
     m = load(tmp_path, monkeypatch, gax)
-    assert m.run_one(env["rid"]) == "failed"
+    assert m.send(env["rid"]) == "failed"
     assert "submitted" not in read()
     assert "could not select model Neon" in m._state(env["rid"])["detail"]
 
@@ -150,7 +154,7 @@ def test_daemon_refuses_to_send_outside_task_mode(tmp_path, monkeypatch, app):
     set_(task_stuck=True)
     _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "d3")
     m = load(tmp_path, monkeypatch, gax)
-    assert m.run_one(env["rid"]) == "failed"
+    assert m.send(env["rid"]) == "failed"
     assert "submitted" not in read()
 
 
@@ -158,8 +162,57 @@ def test_kick_names_mentioned_connectors(tmp_path, monkeypatch, app):
     gax, read, _ = app
     _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "d4", "--mention", "webcodex")
     m = load(tmp_path, monkeypatch, gax)
-    m.run_one(env["rid"])
+    m.send(env["rid"])
     assert "@webcodex" in read()["kick"]
+
+
+def test_rounds_run_in_parallel_up_to_the_cap(tmp_path, monkeypatch, app):
+    # Gemini answers nothing yet: the daemon keeps sending new Task chats until PARALLEL are in
+    # flight, then holds the rest; an answer (or a .failed note) frees a slot.
+    gax, read, set_ = app
+    set_(answer_now=False)
+    rids = [fire(tmp_path, "--title", "T", "--task", f"Q{i}", "--request-key", f"p{i}")[1]["rid"]
+            for i in range(4)]
+    monkeypatch.setenv("GC_PARALLEL", "3")
+    m = load(tmp_path, monkeypatch, gax)
+    outbox = tmp_path / "x" / "outbox"
+    slept = []
+
+    def tick(seconds):
+        if seconds != 5:                                 # only the daemon's idle wait, not a UI pause
+            return
+        slept.append(1)
+        if len(slept) == 1:
+            assert read()["sent"] == rids[:3]            # three in flight, the fourth held
+            (outbox / (rids[1] + ".md")).write_text("answer")
+            (outbox / (rids[0] + ".failed")).write_text("source is paywalled")
+        elif len(slept) == 2:
+            assert read()["sent"] == rids                # a slot freed: the fourth went out
+            for r in (rids[2], rids[3]):
+                (outbox / (r + ".md")).write_text("answer")
+    monkeypatch.setattr(m.time, "sleep", tick)
+    m.cmd_daemon(type("A", (), {"once": True})())
+    assert [m._state(r)["state"] for r in rids] == ["failed", "answered", "answered", "answered"]
+    assert m._state(rids[0])["detail"] == "Gemini: source is paywalled"
+
+
+def test_a_streaming_chat_reply_holds_the_send(tmp_path, monkeypatch, app):
+    # A running Task chat of ours never blocks the next round; the user's Chat-mode reply does.
+    gax, read, set_ = app
+    _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "h1")
+    m = load(tmp_path, monkeypatch, gax)
+    set_(chat_streaming=True)
+    assert m.send(env["rid"]) == "queued" and "submitted" not in read()
+    set_(chat_streaming=False, mode="running")
+    assert m.send(env["rid"]) == "sent"
+
+
+def test_many_agents_firing_one_key_at_once_queue_one_round(tmp_path):
+    with ThreadPoolExecutor(8) as ex:
+        envs = list(ex.map(lambda _: fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "race")[1],
+                           range(8)))
+    assert len({e["rid"] for e in envs}) == 1
+    assert len(os.listdir(tmp_path / "x" / "inbox")) == 1
 
 
 def test_bridge_surfaces_structured_content():

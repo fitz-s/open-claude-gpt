@@ -206,8 +206,10 @@ asks for maximum effort, because Task mode has no thinking control. It also give
 splits the research into one subagent per sub-question, and requires primary sources read in full,
 cross-checked facts, per-claim links and dates, and UNVERIFIED marks. See
 [`gemini/references/writing-research-questions.md`](gemini/references/writing-research-questions.md).
-Each round is sent in Task mode on Neon, or not at all. `--attach` hands Gemini a file to read in
-full, and `--mention webcodex` lets it read your WebCodex workspace through a local MCP connector.
+Each round is sent in Task mode on Neon, or not at all. Rounds run in parallel, each in its own Task
+chat (up to 3 at once, `GC_PARALLEL`), so several agents and nested subagents can research at the same
+time. `--attach` hands Gemini a file to read in full, and `--mention webcodex` lets it read your
+WebCodex workspace through a local MCP connector.
 
 ## Configuration
 
