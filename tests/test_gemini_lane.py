@@ -273,3 +273,10 @@ def test_hook_is_idempotent_and_removable(tmp_path):
     assert cmds.count("echo other") == 1 and sum("gc.py' note" in c for c in cmds) == 1
     assert json.loads(run(tmp_path, "hook", "--remove").stdout)["hook"] == "removed"
     assert json.loads(settings.read_text())["hooks"]["SessionStart"] == [{"matcher": "", "hooks": [other]}]
+
+
+def test_question_forbids_approval_gated_network_code(tmp_path):
+    _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "ap1")
+    q = (tmp_path / "x" / "inbox" / (env["rid"] + ".md")).read_text()
+    assert "Never wait for approval" in q and "run no command" in q
+    assert "query a public API" not in q

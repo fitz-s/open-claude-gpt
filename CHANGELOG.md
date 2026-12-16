@@ -54,6 +54,10 @@ releases until it stabilizes.
 - **Answers built to be checked.** The answer opens with a short actionable summary and a table of
   the 5-10 load-bearing claims, each with its source link, where in the source it appears, and a
   short quote; every number carries the setting it was measured in.
+- **No unattended approvals.** Gemini holds a sandbox command it flags as unsafe until someone presses
+  Allow; on 2026-12-16 that stalled one round (a script calling a web API) until it timed out. The
+  template now keeps research on Gemini's own search and page tools, forbids network code, and has
+  every subagent repeat the rule. A round with no answer in 30 minutes (was 60) fails as stuck.
 - **Parallel rounds.** Each round is its own Task chat, which keeps running when the next round opens
   a new chat, the way consults once ran in separate browser tabs. The sender submits rounds one after
   another and never waits for an answer, so up to `GC_PARALLEL` (3) run at once; the rest queue in

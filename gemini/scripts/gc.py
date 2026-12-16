@@ -42,7 +42,8 @@ import time
 X = os.environ.get("GC_EXCHANGE", "/private/tmp/gemini-exchange")
 INBOX, OUTBOX, STATE = (os.path.join(X, d) for d in ("inbox", "outbox", "state"))
 GAX = os.environ.get("GC_GAX", os.path.expanduser("~/.local/share/gemini-consult/gax"))
-DEADLINE_S = int(os.environ.get("GC_DEADLINE_S", "3600"))
+# Rounds take 5-12 minutes; one with no answer in 30 is stuck, most often on an approval prompt.
+DEADLINE_S = int(os.environ.get("GC_DEADLINE_S", "1800"))
 # The lane's own config file (KEY=value lines; an environment variable wins), read on every use so the
 # running sender sees a change at once: GC_ENABLED (1/0, set by `gc.py on|off`) and GC_PARALLEL, the
 # rounds in flight. Google caps an account at 15 running tasks (support.google.com/gemini/answer/17094507);
@@ -73,8 +74,12 @@ QUESTION = """# {title}
 - Research: split the question into its sub-questions and give each one its own parallel background
   subagent, with its own searches and full-page reading; then cross-check their findings against
   each other and write the merged answer yourself. Read primary sources in full (official docs,
-  specs, filings, code, the original post), not snippets, and query a public API or dataset directly
-  where it answers the question. Check every load-bearing fact against a second independent source.
+  specs, filings, code, the original post), not snippets. Check every load-bearing fact against a
+  second independent source.
+- Never wait for approval: read the web with your search and page-reading tools, and run no command
+  or code that fetches from the network. A command flagged for review waits for an approval nobody
+  will give, and the whole task stalls. If a step would need approval, skip it and say so in the run
+  notes. Give every subagent this rule word for word.
 - Grounding: cite the page you actually read for every factual claim, with its link and date. Give
   every number with the setting it was measured in (data, sample, period) and where in the source it
   appears (table, figure, section or page). Label preprints and give the version you read. Keep what
@@ -336,7 +341,7 @@ def _sweep() -> int:
         elif st == "failed":
             _set_state(rid, state="failed", detail=_failure(rid))
         elif time.time() > s["sent"] + DEADLINE_S:
-            _set_state(rid, state="failed", detail=f"no answer file within {DEADLINE_S}s")
+            _set_state(rid, state="failed", detail=f"no answer within {DEADLINE_S}s: the task may be waiting for an approval in Gemini")
         else:
             running += 1
             continue
