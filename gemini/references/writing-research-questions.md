@@ -46,6 +46,10 @@ Gemini 3/4 over-analyse.
 
 ## Reading the answer
 
+- Start with the load-bearing claims table: each row names the source, where in it the claim sits,
+  and a short quote. Open the two or three rows your decision rests on and check the quote is there.
+  On 2026-12-16 four of five quotes checked this way were verbatim and one was close; the earlier
+  free-form answers gave numbers without saying which table or setting they came from.
 - The run notes list subagents, searches and pages. A round under three minutes with few sources was
   too easy or too vague: sharpen the sub-questions.
 - Verify any claim a decision rests on against the cited page. Community sources are dated
