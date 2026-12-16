@@ -37,7 +37,7 @@ WebCodex is a local MCP server exposed to ChatGPT as an app through OpenAI's Sec
 
 ## Why it's different
 
-- **Spend the subscription, not an API budget.** It automates your real ChatGPT session — the same Pro plan you use in the browser. Nothing is billed per token; your normal web-plan limits and availability apply. Since 2026-12-14 ChatGPT and Codex share one weekly usage allowance, so every consult round draws on the same pool as your Codex work.
+- **Spend the subscription, not an API budget.** It automates your real ChatGPT session — the same Pro plan you use in the browser. Nothing is billed per token; your normal web-plan limits and availability apply. Since 2026-12-14 ChatGPT and Codex share one weekly usage allowance, so every consult round draws on the same pool as your Codex work; only Instant chats stay outside it (`CGC_MODEL=Instant`). For search-heavy research, the [Gemini side lane](#side-lane-gemini-research-on-macos-optional) spends your Google AI plan instead.
 - **Background "ultra-everything".** The same idea as Claude Code's built-in `ultra-review` / `ultra-plan`, but powered by your ChatGPT Pro session and run **in the background** — Claude keeps executing locally while a long Pro reasoning run lands, instead of blocking on it.
 - **A thread, not a one-shot.** Feed local verification results back and follow up in the same conversation — loop until the answer is clean.
 - **Lean on it, then verify.** The consult does real reasoning worth acting on. Claude gives the load-bearing claims a quick local look (the `verify locally:` tags point at what's worth a glance) before shipping — not a per-claim re-audit.
@@ -183,22 +183,38 @@ Per-consult override: `--model "High"` / `--model skip`, `--model-family "GPT-5.
 
 ## Side lane: Gemini research on macOS (optional)
 
+> **Update, December 2026.** OpenAI merged ChatGPT and Codex usage into one weekly allowance on
+> 2026-12-14. Every ChatGPT consult round now spends the same pool as your Codex work; only Instant
+> chats are exempt, so keeping the ChatGPT lane free means running it on Instant. This release adds
+> the Gemini lane as the place for research: it spends your Google AI plan, not that pool. Gemini 4
+> Neon gets a smaller thinking budget than ChatGPT Pro did, so it is a stand-in for investigation and
+> evidence-gathering, not a replacement for Pro's reasoning.
+
 A second, independent lane for **search-heavy research** on the Google AI plan. It drives the Gemini
 for Mac app (Gemini 4 Neon, Task mode) in the background and returns a sourced Markdown report,
-typically in 5-15 minutes, without spending the ChatGPT/Codex allowance.
+typically in 5-10 minutes, without spending the ChatGPT/Codex allowance. One round splits its
+question across parallel subagents that run 50-150 searches and read 20-45 pages in full.
 
-It is a stand-in, not an equal. Neon's thinking budget is well below ChatGPT Pro's, so the lane fits
-small investigations: docs, pricing and API contracts, vendor comparisons, news, long PDFs, and what
-Reddit, Hacker News and X report. Reviews, design decisions, proofs and root causes stay on the
-ChatGPT lane.
+It is a stand-in, not an equal. Neon reasons less deeply than ChatGPT Pro, so the lane gathers and
+compares evidence: library, vendor and data-feed choices, API contracts and specs, the literature on
+a method (which approaches win, on what data, and how they fail), pricing and limits, error reports
+and fixes, recent releases and incidents, long papers and filings. Reviews, design decisions, proofs
+and root causes stay with Claude and its reviewers.
 
 The two lanes share nothing: separate skills (`chatgpt-consult`, `gemini-consult`), queues and
 launchd senders. Turning one on or off never touches the other. The Gemini lane is opt-in:
 
 ```bash
-gemini/install.sh      # installs the gemini-consult skill and its sender
-gemini/uninstall.sh    # removes both; the ChatGPT lane is untouched
+gemini/install.sh --hook   # installs the gemini-consult skill, its sender and the SessionStart note
+gemini/uninstall.sh        # removes all three; the ChatGPT lane is untouched
+~/.claude/skills/gemini-consult/scripts/gc.py off   # switch the lane off without uninstalling
+~/.claude/skills/gemini-consult/scripts/gc.py on    # and back on
 ```
+
+The switch and `GC_PARALLEL` (rounds in flight, default 3) live in the lane's own config file,
+`~/.config/gemini-consult/config`; an environment variable of the same name overrides it. The
+SessionStart note (`gemini/ACTIVATION.md`) tells each session when to fire the lane, so agents use
+it unprompted, and says the lane is off while it is.
 
 It needs macOS, the Gemini app signed in, and Accessibility permission for the lane's `gax` driver.
 Every round carries one fixed research prompt, so the caller writes only the question. The prompt

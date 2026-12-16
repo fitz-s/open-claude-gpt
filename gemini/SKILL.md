@@ -1,13 +1,16 @@
 ---
 name: gemini-consult
 description: >-
-  Background deep research on the user's Gemini plan (Gemini for Mac, Gemini 4 Neon, Task mode),
-  returned as a sourced Markdown file, so search-heavy work does not spend Claude or the shared
-  ChatGPT/Codex allowance. Use for: web and news research, what Reddit/X/Hacker News report, public
-  docs, pricing and API contracts, vendor or tool comparisons, reading long PDFs or filings, any
-  investigation that needs many searches and full-page reading; with `--mention webcodex`, questions
-  whose evidence sits in the local workspace. Neon reasons less deeply than ChatGPT Pro: not for code
-  review, design decisions, proofs or root causes. Answers are claims to verify, not verdicts.
+  Use proactively, before searching the web yourself: hands a research question to a background
+  analyst (Gemini for Mac, Neon, Task mode) that runs 50-150 searches across parallel subagents, reads
+  pages in full and returns a sourced Markdown report in 5-10 minutes, spending no Claude or
+  ChatGPT/Codex usage. Fire it when a choice depends on facts outside the repo (library, vendor, API
+  contract, pricing, limits, terms, data source); before coding against an external spec, protocol,
+  format or rulebook; when work rests on a method from the literature (statistics, forecasting, ML,
+  finance) and you need its evidence or failure modes; for an error or behaviour change in a tool you
+  did not write; for recent releases, incidents or regulation; or to read a long paper or filing in
+  full (--attach). With --mention webcodex it can read the local workspace. Not for code review,
+  design calls, proofs or root causes. Answers are claims to verify against their cited pages.
 allowed-tools: Bash(python3:*)
 ---
 
@@ -21,8 +24,8 @@ touches a ChatGPT round.
 |---|---|---|
 | Job | deep reasoning: review, design, proof, root cause | research: search, read, compare, report |
 | Model | ChatGPT Pro (GPT-6 Astra Pro) | Gemini 4 Neon, Task mode |
-| Depth | long thinking budget | shorter: small investigations and lookups |
-| Round | ~25-90 min | ~5-15 min |
+| Depth | long thinking budget | shorter thinking, wide reading: 50-150 searches, 20-45 pages |
+| Round | ~25-90 min | ~5-10 min, up to 3 at once |
 | Spends | the shared ChatGPT/Codex weekly allowance | the Google AI plan |
 
 ## The whole path: two commands
@@ -37,12 +40,33 @@ python3 ~/.claude/skills/gemini-consult/scripts/gc.py fire --title "<sharp headl
 python3 ~/.claude/skills/gemini-consult/scripts/gc.py await --rid <rid>
 ```
 
+`code: disabled` (exit 3) means the user turned the lane off: do not fire again this session.
 The last stdout line is one JSON envelope: `ok`, `rid`, `state`, and on success `answer_path`,
 `model` (always `Neon`) and `working_s`. `code: failed` carries `detail` (Gemini's own reason when it
 gave up): report it, do not re-fire in a loop. `still_running`: re-arm the same await.
 
 Any agent, subagent or nested subagent may fire and await at the same time: each round is its own
 Task chat in Gemini, and each caller holds only its own rid.
+
+## When to fire: the moments that pay
+
+Fire at the moment the question appears, not after you have searched yourself. A round costs one
+command; your own WebSearch costs context and reads only snippets.
+
+| You are about to... | Ask Gemini for |
+|---|---|
+| pick a library, vendor, model or data feed | a comparison table from primary docs: limits, pricing, license, maintenance, known issues |
+| code against an API, protocol, file format or rulebook | the exact contract, its edge cases and recent changes, quoted from the spec |
+| build on a statistical, forecasting or ML method | the literature: which methods win on which data, effect sizes, data needs, failure modes |
+| choose parameters or thresholds from practice | what papers and practitioners use and why, with the ranges reported |
+| debug an error in a tool you did not write | issue threads, changelogs and fixes others found, newest first |
+| rely on a number (a limit, fee, deadline, rate) | the number with its source page and date, and any conflicting figures |
+| ask what changed recently | release notes, incidents, regulation, announcements, dated |
+| read a long paper, filing or standard | the full document via `--attach`, with your questions answered from it |
+
+Research-grade rounds go deepest when the decision is named and the sub-questions split the field:
+(a) the evidence for each option, (b) the conditions under which each wins, (c) the failure modes,
+(d) maintained implementations. Several agents may each fire their own round at the same time.
 
 ## Write `--task`
 

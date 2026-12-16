@@ -19,6 +19,7 @@ GC = os.path.join(ROOT, "gemini", "scripts", "gc.py")
 
 def load(tmp_path, monkeypatch, gax=None):
     monkeypatch.setenv("GC_EXCHANGE", str(tmp_path / "x"))
+    monkeypatch.setenv("GC_CONFIG", str(tmp_path / "config"))
     monkeypatch.setenv("GC_DEADLINE_S", "5")
     if gax:
         monkeypatch.setenv("GC_GAX", gax)
@@ -29,9 +30,15 @@ def load(tmp_path, monkeypatch, gax=None):
     return m
 
 
+def run(tmp_path, *args):
+    env = {**os.environ, "GC_EXCHANGE": str(tmp_path / "x"), "GC_CONFIG": str(tmp_path / "config"),
+           "CLAUDE_CONFIG_DIR": str(tmp_path / "claude")}
+    env.pop("GC_ENABLED", None)
+    return subprocess.run([sys.executable, GC, *args], capture_output=True, text=True, env=env)
+
+
 def fire(tmp_path, *args):
-    env = {**os.environ, "GC_EXCHANGE": str(tmp_path / "x")}
-    p = subprocess.run([sys.executable, GC, "fire", *args], capture_output=True, text=True, env=env)
+    p = run(tmp_path, "fire", *args)
     return p.returncode, json.loads(p.stdout.strip().splitlines()[-1])
 
 
@@ -232,3 +239,37 @@ def test_skill_frontmatter_names_the_skill():
     txt = open(os.path.join(ROOT, "gemini", "SKILL.md"), encoding="utf-8").read()
     d = yaml.safe_load(txt.split("---", 2)[1])
     assert d["name"] == "gemini-consult" and len(d["description"]) <= 1024, d
+
+
+def test_off_refuses_fires_and_note_says_so(tmp_path):
+    assert json.loads(run(tmp_path, "off").stdout)["enabled"] is False
+    rc, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "off1")
+    assert rc == 3 and env["code"] == "disabled"
+    assert not (tmp_path / "x" / "inbox").exists()
+    assert "OFF" in run(tmp_path, "note").stdout
+    assert json.loads(run(tmp_path, "on").stdout)["enabled"] is True
+    assert fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "off1")[0] == 0
+    assert "OFF" not in run(tmp_path, "note").stdout
+
+
+def test_off_holds_queued_rounds_in_the_sender(tmp_path, monkeypatch, app):
+    gax, read, _ = app
+    _, env = fire(tmp_path, "--title", "T", "--task", "Q", "--request-key", "hold")
+    run(tmp_path, "off")
+    m = load(tmp_path, monkeypatch, gax)
+    m.cmd_daemon(type("A", (), {"once": True})())
+    assert "submitted" not in read() and m._status(env["rid"]) == "queued"
+
+
+def test_hook_is_idempotent_and_removable(tmp_path):
+    settings = tmp_path / "claude" / "settings.json"
+    settings.parent.mkdir()
+    other = {"type": "command", "command": "echo other"}
+    settings.write_text(json.dumps({"hooks": {"SessionStart": [{"matcher": "", "hooks": [other]}]}}))
+    assert json.loads(run(tmp_path, "hook").stdout)["hook"] == "added"
+    assert json.loads(run(tmp_path, "hook").stdout)["hook"] == "unchanged"
+    groups = json.loads(settings.read_text())["hooks"]["SessionStart"]
+    cmds = [h["command"] for g in groups for h in g["hooks"]]
+    assert cmds.count("echo other") == 1 and sum("gc.py' note" in c for c in cmds) == 1
+    assert json.loads(run(tmp_path, "hook", "--remove").stdout)["hook"] == "removed"
+    assert json.loads(settings.read_text())["hooks"]["SessionStart"] == [{"matcher": "", "hooks": [other]}]

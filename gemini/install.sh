@@ -3,7 +3,10 @@
 # It never touches the ChatGPT lane (chatgpt-consult, com.open-claude-gpt.daemon) and is opt-in:
 # run it only if you want the lane.
 #
-#   gemini/install.sh     copy the skill into ~/.claude/skills/gemini-consult and start the sender
+#   gemini/install.sh             copy the skill into ~/.claude/skills/gemini-consult and start the sender
+#   gemini/install.sh --hook      also add a SessionStart hook so every session knows the lane is there
+#
+# On and off without uninstalling: `gc.py off` / `gc.py on` (the sender holds queued rounds while off).
 #
 # Requirements: macOS, the Gemini for Mac app signed in, and Accessibility permission for
 # ~/.claude/skills/gemini-consult/scripts/gax (System Settings > Privacy & Security > Accessibility).
@@ -18,7 +21,7 @@ PY="${GC_PYTHON:-$(command -v python3)}"
 GAX="${GC_GAX:-$DEST/scripts/gax}"
 
 mkdir -p "$DEST/scripts" "$DEST/references"
-cp "$LANE/SKILL.md" "$DEST/SKILL.md"
+cp "$LANE/SKILL.md" "$LANE/ACTIVATION.md" "$DEST/"
 cp "$LANE/references/"*.md "$DEST/references/"
 cp "$LANE/scripts/gc.py" "$LANE/scripts/webcodex_stdio.py" "$LANE/scripts/gax.swift" "$DEST/scripts/"
 if [ ! -x "$GAX" ]; then
@@ -46,5 +49,7 @@ PL
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "• sender running: $LABEL (log: ~/.local/state/gemini-consult.log)"
+if [ "${1:-}" = "--hook" ]; then "$PY" "$DEST/scripts/gc.py" hook; fi
+echo "• switch: $DEST/scripts/gc.py off | on"
 echo "• WebCodex (optional): in Gemini, More > Customize > Connectors > Custom > Local MCP, name it"
 echo "  webcodex, command: $PY $DEST/scripts/webcodex_stdio.py"

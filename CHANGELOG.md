@@ -12,6 +12,9 @@ releases until it stabilizes.
   Pro and Business; only Instant text chats are exempt. A Pro consult runs on a reasoning model, so
   every round now counts against the same pool as your Codex work. `CGC_WEEKLY_BUDGET` and the
   SessionStart line still count consult messages only, not that shared pool.
+- **To keep the ChatGPT lane free of that pool, only Instant qualifies** (`CGC_MODEL=Instant`, or
+  `--model Instant` per round), at Instant's much shallower depth. For search-heavy research the
+  Gemini lane below spends the Google AI plan instead.
 
 ### Added — Gemini research side lane on macOS (opt-in, independent of the ChatGPT lane)
 
@@ -37,6 +40,20 @@ releases until it stabilizes.
   the request key.
 - **Send guard.** A round is sent only in Task mode on Neon. The sender re-checks both right before
   Submit, and otherwise fails the round without sending it.
+- **Its own switch and config.** `gc.py off` / `gc.py on` turn the lane off and on without
+  uninstalling: while off, `fire` refuses with `code: disabled` and the sender holds queued rounds.
+  The setting lives in the lane's own config file (`~/.config/gemini-consult/config`, with
+  `GC_PARALLEL`), separate from the ChatGPT lane's `~/.config/cgc/config`.
+- **Proactive use.** `gemini/ACTIVATION.md` is a SessionStart note that tells every session the lane
+  is there and when to fire it: before searching the web yourself, whenever a choice depends on
+  facts outside the repo, a spec or rulebook must be coded against, or work rests on a method from
+  the literature. `gc.py hook` (or `install.sh --hook`) installs it; `gc.py hook --remove` and
+  `uninstall.sh` take it out. While the lane is off, the note says so instead. The skill now lists
+  concrete research moments (library and data-feed choices, specs, literature and method evidence,
+  parameter ranges, third-party errors, dated numbers, long documents).
+- **Answers built to be checked.** The answer opens with a short actionable summary and a table of
+  the 5-10 load-bearing claims, each with its source link, where in the source it appears, and a
+  short quote; every number carries the setting it was measured in.
 - **Parallel rounds.** Each round is its own Task chat, which keeps running when the next round opens
   a new chat, the way consults once ran in separate browser tabs. The sender submits rounds one after
   another and never waits for an answer, so up to `GC_PARALLEL` (3) run at once; the rest queue in

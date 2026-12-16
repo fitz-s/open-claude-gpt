@@ -5,6 +5,9 @@ ChatGPT lane (own queue, own sender, own skill).
 
   gc.py fire  --title T --task "..." [--context-file F] [--attach FILE] [--mention webcodex] [--request-key K]
   gc.py await --rid R            block until answered or failed; prints one JSON envelope
+  gc.py on | off                 the user's switch for the lane (agents never run it)
+  gc.py note                     the SessionStart note: ACTIVATION.md and the queue, or that the lane is off
+  gc.py hook [--remove]          add or remove that SessionStart hook in Claude Code's settings.json
   gc.py daemon [--once]          the sender (run by launchd; agents never run it)
 
 A round: fire writes exchange/inbox/<rid>.md. The daemon opens a NEW chat in the Gemini window,
@@ -15,8 +18,8 @@ Nothing is clicked with the pointer and the Gemini window is never raised.
 
 Rounds run in parallel: each is its own Task chat, which keeps running in the background when the
 next round opens a new chat, the way consults once ran in separate browser tabs. The daemon sends one
-at a time (one window, one prompt box) and never waits for an answer, so up to PARALLEL rounds are in
-flight at once. Any number of agents may fire and await concurrently; each holds only its own rid.
+at a time (one window, one prompt box) and never waits for an answer, so up to GC_PARALLEL rounds are
+in flight at once. Any number of agents may fire and await concurrently; each holds only its own rid.
 
 The exchange lives under /private/tmp because a Gemini Task sandbox can always read and write /tmp;
 connected folders are per chat, so any other path would need connecting in every new chat.
@@ -30,17 +33,22 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 X = os.environ.get("GC_EXCHANGE", "/private/tmp/gemini-exchange")
 INBOX, OUTBOX, STATE = (os.path.join(X, d) for d in ("inbox", "outbox", "state"))
 GAX = os.environ.get("GC_GAX", os.path.expanduser("~/.local/share/gemini-consult/gax"))
 DEADLINE_S = int(os.environ.get("GC_DEADLINE_S", "3600"))
-# Rounds in flight. Google caps an account at 15 running tasks (support.google.com/gemini/answer/17094507);
-# 3 leaves most of that, and of the plan's compute limit, to the user's own tasks and schedules.
-PARALLEL = int(os.environ.get("GC_PARALLEL", "3"))
+# The lane's own config file (KEY=value lines; an environment variable wins), read on every use so the
+# running sender sees a change at once: GC_ENABLED (1/0, set by `gc.py on|off`) and GC_PARALLEL, the
+# rounds in flight. Google caps an account at 15 running tasks (support.google.com/gemini/answer/17094507);
+# the default 3 leaves most of that, and of the plan's compute limit, to the user's own tasks.
+CONFIG = os.environ.get("GC_CONFIG", os.path.expanduser("~/.config/gemini-consult/config"))
+SKILL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the skill, not the symlink target
 MODEL = "Neon"                                              # the only model a round is ever sent on
 TASK_PLACEHOLDERS = ("Assign a task", "Describe a task")   # an empty Task chat's prompt box
 CHAT_PLACEHOLDER = "Ask Gemini"                             # Chat mode; a running Task chat reads "What's next?"
@@ -55,7 +63,8 @@ PICKER = ", Choose model"                                   # the model button r
 QUESTION = """# {title}
 
 ## Rules
-- This is request {rid} from Claude Code, a local coding agent. Nobody watches this task while it
+- This is request {rid} from Claude Code, a local coding agent that will act on your answer and
+  check its load-bearing claims against the sources you cite. Nobody watches this task while it
   runs: where something is ambiguous, state your assumption and continue. Never stop to ask.
 - Think very hard before answering. Use your maximum reasoning effort and thinking depth, the highest
   your runtime allows, however simple the question looks. Time is not a constraint.
@@ -66,8 +75,10 @@ QUESTION = """# {title}
   each other and write the merged answer yourself. Read primary sources in full (official docs,
   specs, filings, code, the original post), not snippets, and query a public API or dataset directly
   where it answers the question. Check every load-bearing fact against a second independent source.
-- Grounding: cite the page you actually read for every factual claim, with its link and date. Keep
-  what a source states apart from your own inference. Anything you could not confirm is UNVERIFIED;
+- Grounding: cite the page you actually read for every factual claim, with its link and date. Give
+  every number with the setting it was measured in (data, sample, period) and where in the source it
+  appears (table, figure, section or page). Label preprints and give the version you read. Keep what
+  a source states apart from your own inference. Anything you could not confirm is UNVERIFIED;
   never fill a gap with a guess or an estimate.
 - Be thorough: the reader acts on the full analysis, so give all of it, not a summary.
 - Read-only: change nothing outside the answer file; code you are asked for goes in the answer.
@@ -79,14 +90,16 @@ Based on the rules above, answer this:
 {task}
 
 ## Answer format (Markdown)
-1. Answer: the direct answer in a few sentences, with your confidence (high, medium or low) and what
-   it rests on.
-2. Evidence: the findings, each claim with its link and the source's date. Community sources
-   (Reddit, X, Hacker News, forums) are labelled as such.
-3. Disagreements: where sources conflict, which you trust and why, and the strongest evidence
+1. Answer: at most 250 words a reader can act on without reading further: the conclusion or ranked
+   recommendation, your confidence (high, medium or low) and what it rests on.
+2. Load-bearing claims: a table of the 5-10 claims the answer depends on, with columns claim,
+   source link, where in the source, and a quote of at most 25 words.
+3. Evidence: the full findings per sub-question, each claim with its link and the source's date.
+   Community sources (Reddit, X, Hacker News, forums) are labelled as such.
+4. Disagreements: where sources conflict, which you trust and why, and the strongest evidence
    against your answer.
-4. Open questions: what stays UNVERIFIED, and the one fact that would most change the answer.
-5. Run notes: subagents used, searches run, pages read.
+5. Open questions: what stays UNVERIFIED, and the one fact that would most change the answer.
+6. Run notes: subagents used, and how many searches you ran and pages you read.
 
 ## Before you finish
 Check that every link and date comes from a page you opened, that every part of the question is
@@ -102,6 +115,36 @@ KICK = """Claude Code request {rid}. Use your maximum reasoning effort and think
 
 def envelope(**kw):
     print(json.dumps({"schema": "gc.v1", **kw}, ensure_ascii=False))
+
+
+def _config_lines():
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            return f.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def _conf(key, default):
+    if key in os.environ:
+        return os.environ[key]
+    vals = [l.partition("=")[2].strip() for l in _config_lines() if l.partition("=")[0].strip() == key]
+    return vals[-1] if vals else default
+
+
+def _enabled():
+    return _conf("GC_ENABLED", "1") != "0"
+
+
+def _write_atomic(path, text, mode=None):
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".gc_")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    if mode is not None:
+        os.chmod(tmp, mode)
+    os.replace(tmp, path)
 
 
 def _paths(rid):
@@ -148,6 +191,9 @@ def _status(rid):
 
 
 def cmd_fire(a) -> int:
+    if not _enabled():
+        envelope(ok=False, code="disabled", detail="the user turned the Gemini lane off; do not fire it")
+        return 3
     for d in (INBOX, OUTBOX, STATE):
         os.makedirs(d, exist_ok=True)
     context = ""
@@ -336,6 +382,65 @@ def send(rid) -> str:
     return _set_state(rid, state="sent", sent=time.time(), model=got, detail="")["state"]
 
 
+def cmd_switch(a) -> int:
+    on = a.cmd == "on"
+    keep = [l for l in _config_lines() if l.partition("=")[0].strip() != "GC_ENABLED"]
+    _write_atomic(CONFIG, "\n".join(keep + [f"GC_ENABLED={int(on)}"]) + "\n")
+    envelope(ok=True, code="ok", enabled=_enabled(), config=CONFIG,
+             detail="" if _enabled() == on else "GC_ENABLED in the environment overrides the config file")
+    return 0
+
+
+def cmd_note(a) -> int:
+    if not _enabled():
+        print("[gemini-consult — OFF] The user turned the Gemini research lane off. Do not load the "
+              "gemini-consult skill or fire rounds until they turn it on again.")
+        return 0
+    try:
+        print(open(os.path.join(SKILL_DIR, "ACTIVATION.md"), encoding="utf-8").read().strip())
+    except OSError:
+        print("[gemini-consult — ON] Load the gemini-consult skill for web research.")
+    rids = _rids() if os.path.isdir(INBOX) else []
+    states = [_status(r) for r in rids]
+    week = time.time() - 7 * 86400
+    done = sum(1 for r in rids if _state(r).get("answered", 0) > week)
+    print(f"Queue now: {states.count('sent')} running, {states.count('queued')} queued; "
+          f"{done} rounds answered in the last 7 days.")
+    return 0
+
+
+HOOK_MARK = "scripts/gc.py' note"     # the command's tail, the same from the installed skill or a repo clone
+
+
+def cmd_hook(a) -> int:
+    """Add (or with --remove, drop) the SessionStart hook that runs `gc.py note`. Idempotent; keeps a
+    .bak of settings.json and its file mode."""
+    path = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "settings.json")
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except FileNotFoundError:
+        data = {}
+    starts = data.setdefault("hooks", {}).setdefault("SessionStart", [])
+    ours = lambda h: HOOK_MARK in (h.get("command") or "")
+    kept = [g for g in ({**g, "hooks": [h for h in g.get("hooks", []) if not ours(h)]} for g in starts) if g["hooks"]]
+    found = sum(len(g.get("hooks", [])) for g in starts) - sum(len(g["hooks"]) for g in kept)
+    if not a.remove:
+        script = os.path.join(SKILL_DIR, "scripts", "gc.py")
+        kept.append({"matcher": "", "hooks": [{"type": "command", "timeout": 10,
+                     "command": f"python3 '{script}' note 2>/dev/null || true"}]})
+    if kept == starts:
+        envelope(ok=True, code="ok", hook="unchanged", settings=path)
+        return 0
+    data["hooks"]["SessionStart"] = kept
+    mode = None
+    if os.path.exists(path):
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        shutil.copy2(path, path + ".bak")
+    _write_atomic(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n", mode)
+    envelope(ok=True, code="ok", hook="removed" if a.remove else ("updated" if found else "added"), settings=path)
+    return 0
+
+
 def cmd_daemon(a) -> int:
     for d in (INBOX, OUTBOX, STATE):
         os.makedirs(d, exist_ok=True)
@@ -348,12 +453,12 @@ def cmd_daemon(a) -> int:
     while True:
         running = _sweep()
         queued = sorted((r for r in _rids() if _status(r) == "queued"), key=lambda r: _state(r).get("created", 0))
-        if queued and running < PARALLEL:
+        if queued and running < int(_conf("GC_PARALLEL", "3")) and _enabled():
             got = send(queued[0])
             print(f"{time.strftime('%F %T')} {queued[0]} -> {got}", flush=True)
             if got == "queued":
                 time.sleep(30)          # Gemini not drivable right now; try again later
-        elif a.once and not queued and not running:
+        elif a.once and not running and (not queued or not _enabled()):
             return 0
         else:
             time.sleep(5)
@@ -372,10 +477,16 @@ def main() -> int:
     w = sub.add_parser("await")
     w.add_argument("--rid", required=True)
     w.add_argument("--timeout", type=int, default=DEADLINE_S + 300)
+    sub.add_parser("on")
+    sub.add_parser("off")
+    sub.add_parser("note")
+    h = sub.add_parser("hook")
+    h.add_argument("--remove", action="store_true")
     d = sub.add_parser("daemon")
     d.add_argument("--once", action="store_true", help="exit once nothing is queued or in flight")
     a = ap.parse_args()
-    return {"fire": cmd_fire, "await": cmd_await, "daemon": cmd_daemon}[a.cmd](a)
+    return {"fire": cmd_fire, "await": cmd_await, "on": cmd_switch, "off": cmd_switch, "note": cmd_note,
+            "hook": cmd_hook, "daemon": cmd_daemon}[a.cmd](a)
 
 
 if __name__ == "__main__":
