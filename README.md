@@ -37,7 +37,7 @@ WebCodex is a local MCP server exposed to ChatGPT as an app through OpenAI's Sec
 
 ## Why it's different
 
-- **Spend the subscription, not an API budget.** It automates your real ChatGPT session — the same Pro plan you use in the browser. Nothing is billed per token; your normal web-plan limits and availability apply.
+- **Spend the subscription, not an API budget.** It automates your real ChatGPT session — the same Pro plan you use in the browser. Nothing is billed per token; your normal web-plan limits and availability apply. Since 2026-12-14 ChatGPT and Codex share one weekly usage allowance, so every consult round draws on the same pool as your Codex work.
 - **Background "ultra-everything".** The same idea as Claude Code's built-in `ultra-review` / `ultra-plan`, but powered by your ChatGPT Pro session and run **in the background** — Claude keeps executing locally while a long Pro reasoning run lands, instead of blocking on it.
 - **A thread, not a one-shot.** Feed local verification results back and follow up in the same conversation — loop until the answer is clean.
 - **Lean on it, then verify.** The consult does real reasoning worth acting on. Claude gives the load-bearing claims a quick local look (the `verify locally:` tags point at what's worth a glance) before shipping — not a per-claim re-audit.
@@ -180,6 +180,34 @@ CGC_AUTO_MODEL=0        # OFF: don't touch the picker, send on whatever is shown
 ```
 
 Per-consult override: `--model "High"` / `--model skip`, `--model-family "GPT-5.6 Sol"` / `--model-family skip`. An older build with no model radios ignores the family setting instead of refusing.
+
+## Side lane: Gemini research on macOS (optional)
+
+A second, independent lane for **search-heavy research** on the Google AI plan. It drives the Gemini
+for Mac app (Gemini 4 Neon, Task mode) in the background and returns a sourced Markdown report,
+typically in 5-15 minutes, without spending the ChatGPT/Codex allowance.
+
+It is a stand-in, not an equal. Neon's thinking budget is well below ChatGPT Pro's, so the lane fits
+small investigations: docs, pricing and API contracts, vendor comparisons, news, long PDFs, and what
+Reddit, Hacker News and X report. Reviews, design decisions, proofs and root causes stay on the
+ChatGPT lane.
+
+The two lanes share nothing: separate skills (`chatgpt-consult`, `gemini-consult`), queues and
+launchd senders. Turning one on or off never touches the other. The Gemini lane is opt-in:
+
+```bash
+gemini/install.sh      # installs the gemini-consult skill and its sender
+gemini/uninstall.sh    # removes both; the ChatGPT lane is untouched
+```
+
+It needs macOS, the Gemini app signed in, and Accessibility permission for the lane's `gax` driver.
+Every round carries one fixed research prompt, so the caller writes only the question. The prompt
+asks for maximum effort, because Task mode has no thinking control. It also gives a date anchor,
+splits the research into one subagent per sub-question, and requires primary sources read in full,
+cross-checked facts, per-claim links and dates, and UNVERIFIED marks. See
+[`gemini/references/writing-research-questions.md`](gemini/references/writing-research-questions.md).
+Each round is sent in Task mode on Neon, or not at all. `--attach` hands Gemini a file to read in
+full, and `--mention webcodex` lets it read your WebCodex workspace through a local MCP connector.
 
 ## Configuration
 

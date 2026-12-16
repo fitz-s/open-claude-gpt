@@ -8,8 +8,9 @@ description: >-
   deploy, research on an external contract, or substantive writing. Sends the question to the
   user's ChatGPT Pro in the background and wakes you with the answer while you keep working. With
   a registered workspace app (`consult.py apps`) the remote model also reads private code, local
-  DBs and logs, and runs checks inside the user's workspaces. The user wants the weekly Pro
-  allowance spent on questions like these; the SessionStart line shows what is left. Your usual
+  DBs and logs, and runs checks inside the user's workspaces. Each round spends the weekly
+  allowance ChatGPT shares with Codex; the user wants it spent on questions like these, and the
+  SessionStart line shows what is left. Your usual
   reviewers stay for answers needed now; Pro takes the distinct, deeper question in parallel.
   Never paste secrets or .env.
 allowed-tools: Read, Write, Grep, Glob, Bash(python3:*), Bash(bash:*), Bash(mkdir:*), Bash(git status:*), Bash(git diff:*), Bash(git ls-files:*), Bash(git rev-parse:*), Bash(git remote:*), Bash(git branch:*)
@@ -48,8 +49,8 @@ uncertainty in parallel, and either may start first. A failed or silent round is
 incident to act on through its envelope, never a reason to stop firing. A complete question that can wait
 goes to the backlog (`--not-before` / `--use-by`). Keep routine fixes, lookups, and anything that
 cannot change an action local. The SessionStart line shows the week's budget, backlog, and
-ungraded answers. Unspent allowance at week's end is lost, so use it on these triggers rather
-than on invented questions.
+ungraded answers. Since 2026-12-14 that allowance is shared with Codex, so spend it on these triggers,
+never on invented questions.
 
 Record the decision before you see the answer: `--origin agent --trigger <kind> --decision "<the
 action this can change>" --baseline "<your current answer>" --check "<how the result will be
