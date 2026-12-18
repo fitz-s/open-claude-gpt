@@ -6,6 +6,73 @@ releases until it stabilizes.
 
 ## [Unreleased]
 
+### Changed — a consult now spends the shared ChatGPT/Codex allowance
+
+- Since OpenAI's 2026-12-14 change, ChatGPT and Codex draw on one weekly usage allowance on Plus,
+  Pro and Business; only Instant text chats are exempt. A Pro consult runs on a reasoning model, so
+  every round now counts against the same pool as your Codex work. `CGC_WEEKLY_BUDGET` and the
+  SessionStart line still count consult messages only, not that shared pool.
+- **To keep the ChatGPT lane free of that pool, only Instant qualifies** (`CGC_MODEL=Instant`, or
+  `--model Instant` per round), at Instant's much shallower depth. For search-heavy research the
+  Gemini lane below spends the Google AI plan instead.
+
+### Added — Gemini research side lane on macOS (opt-in, independent of the ChatGPT lane)
+
+- **`gemini/`: a second lane for search-heavy research** on the Google AI plan. It drives Gemini for
+  Mac (Gemini 4 Neon, Task mode) in the background through the accessibility API and returns a
+  sourced Markdown report in 5-15 minutes. Separate skill (`gemini-consult`), queue
+  (`/private/tmp/gemini-exchange`) and launchd sender (`com.open-claude-gpt.gemini`); installing,
+  running or removing it never touches `chatgpt-consult` or its daemon. `gemini/install.sh` /
+  `gemini/uninstall.sh`.
+- **A stand-in, not an equal.** Neon's thinking budget is well below ChatGPT Pro's, so the lane fits
+  small investigations and lookups. Reviews, design decisions, proofs and root causes stay on the
+  ChatGPT lane.
+- **Fixed research prompt.** Every round carries the same rules block, so the caller writes only the
+  question. The block follows Google's Gemini 3/4 prompting guidance: critical rules first, caller
+  context next, the question last; a current-date anchor; the documented "Think very hard" cue and an
+  explicit maximum-effort instruction, because Task mode has no thinking control; one parallel
+  subagent per sub-question; primary sources read in full; per-claim links and dates; UNVERIFIED
+  marks; a final self-check. Measured on one question, the subagent rule took a round from 24
+  searches and 14 sources to 134 and 44.
+  `gemini/references/writing-research-questions.md` covers how to write `--task`.
+- **`--attach FILE`** copies a file (a PDF, a filing, a CSV) into the exchange folder, which the Task
+  sandbox reads without a connected folder, and names it in the request. The file's hash is part of
+  the request key.
+- **Send guard.** A round is sent only in Task mode on Neon. The sender re-checks both right before
+  Submit, and otherwise fails the round without sending it.
+- **Its own switch and config.** `gc.py off` / `gc.py on` turn the lane off and on without
+  uninstalling: while off, `fire` refuses with `code: disabled` and the sender holds queued rounds.
+  The setting lives in the lane's own config file (`~/.config/gemini-consult/config`, with
+  `GC_PARALLEL`), separate from the ChatGPT lane's `~/.config/cgc/config`.
+- **Proactive use.** `gemini/ACTIVATION.md` is a SessionStart note that tells every session the lane
+  is there and when to fire it: before searching the web yourself, whenever a choice depends on
+  facts outside the repo, a spec or rulebook must be coded against, or work rests on a method from
+  the literature. `gc.py hook` (or `install.sh --hook`) installs it; `gc.py hook --remove` and
+  `uninstall.sh` take it out. While the lane is off, the note says so instead. The skill now lists
+  concrete research moments (library and data-feed choices, specs, literature and method evidence,
+  parameter ranges, third-party errors, dated numbers, long documents).
+- **Answers built to be checked.** The answer opens with a short actionable summary and a table of
+  the 5-10 load-bearing claims, each with its source link, where in the source it appears, and a
+  short quote; every number carries the setting it was measured in.
+- **Described as Deep Research.** The skill description, the SessionStart note and the README now name
+  the lane by the research jobs agents already know: background Deep Research, internet research,
+  literature reviews, vendor, spec, issue and news research. They no longer read like the ChatGPT
+  lane's review and design consults, which agents did not map to research tasks.
+- **No unattended approvals.** Gemini holds a sandbox command it flags as unsafe until someone presses
+  Allow; on 2026-12-16 that stalled one round (a script calling a web API) until it timed out. The
+  template now keeps research on Gemini's own search and page tools, forbids network code, and has
+  every subagent repeat the rule. A round with no answer in 30 minutes (was 60) fails as stuck.
+- **Parallel rounds.** Each round is its own Task chat, which keeps running when the next round opens
+  a new chat, the way consults once ran in separate browser tabs. The sender submits rounds one after
+  another and never waits for an answer, so up to `GC_PARALLEL` (3) run at once; the rest queue in
+  fire order. Any number of agents and nested subagents may fire and await at the same time, and two
+  of them firing one request key at the same moment queue a single round. Gemini reports a round it
+  cannot answer by writing `<rid>.failed`, which `await` returns as the failure reason.
+- **Local evidence through WebCodex.** `--mention webcodex` names the user's WebCodex connector in the
+  kick, which is how Gemini attaches a local MCP server to a turn. `webcodex_stdio.py` bridges
+  Gemini's stdio MCP to WebCodex's HTTP endpoint and copies `structuredContent` into `content`,
+  because Gemini reads only `content`.
+
 ### Fixed — two waits that burned the whole 90-minute budget on a round that could never answer
 
 - **A safety-filter block is a terminal answer, not a slow one.** ChatGPT can replace a reply with

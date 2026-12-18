@@ -1,5 +1,5 @@
 [chatgpt-consult — ACTIVE this session]
-A background channel to the user's ChatGPT Pro (GPT-6 Pro by default). It answers deep questions in about half an hour while you keep working, and the thread continues across rounds. The user wants the weekly allowance spent on real work, and under-use is the failure this note exists to prevent. A fire is one command and never blocks you, so load the `chatgpt-consult` skill on your own initiative, without being asked, whenever a consequential decision is still open when the answer lands and one of these holds:
+A background channel to the user's ChatGPT Pro (GPT-6 Pro by default). It answers deep questions in about half an hour while you keep working, and the thread continues across rounds. Each round spends the weekly allowance ChatGPT shares with Codex; the user wants it spent on real work, and under-use is the failure this note exists to prevent. A fire is one command and never blocks you, so load the `chatgpt-consult` skill on your own initiative, without being asked, whenever a consequential decision is still open when the answer lands and one of these holds:
 - you are about to merge, or open a PR for, a non-trivial diff (fire alongside your usual reviewer, not instead of it);
 - a change touches money, data integrity, concurrency, or security;
 - a measured result contradicts a load-bearing assumption;

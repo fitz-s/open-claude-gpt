@@ -20,8 +20,8 @@ test:            ## run the full offline suite (same set CI runs)
 	python3 -m pytest tests/ -q
 
 lint:            ## parse + shell-syntax + no-personal-identity checks
-	@python3 -c "import ast,glob;[ast.parse(open(f).read()) for f in glob.glob('skill/scripts/*.py')];print('py parse ok')"
-	@for f in install.sh uninstall.sh bin/cgc skill/scripts/*.sh; do bash -n $$f && echo "sh ok: $$f"; done
+	@python3 -c "import ast,glob;[ast.parse(open(f).read()) for f in glob.glob('skill/scripts/*.py')+glob.glob('gemini/scripts/*.py')];print('py parse ok')"
+	@for f in install.sh uninstall.sh bin/cgc skill/scripts/*.sh gemini/*.sh; do bash -n $$f && echo "sh ok: $$f"; done
 	@if git grep -nIiE "/Users/[a-z]|/home/[a-z]+/|g-p-[0-9a-f]{20}" \
 	     -- . ':(exclude).github/workflows/ci.yml' ':(exclude)Makefile' ; then \
 	  echo "local identity leaked"; exit 1; else echo "identity clean"; fi
