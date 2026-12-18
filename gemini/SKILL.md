@@ -4,13 +4,14 @@ description: >-
   Background Deep Research: internet research, web research, literature review and market, vendor or
   API research, done by Gemini for Mac (Neon, Task mode) on the user's Google AI plan while you keep
   working. Use it instead of a WebSearch/WebFetch loop whenever a research task needs more than one
-  quick lookup: it runs 50-150 Google searches across parallel subagents, reads 20-45 pages in full and
-  returns a cited Markdown research report in 5-10 minutes, spending no Claude or ChatGPT/Codex usage.
-  Research tasks it fits: compare libraries, vendors, APIs or data sources (docs, pricing, limits,
-  licences); research an external spec, protocol or rulebook before coding against it; review the
-  literature on a statistics, forecasting or ML method; find known issues and fixes for a third-party
-  error; recent releases, incidents, regulation or market news; read a long paper or filing in full
-  (--attach). It researches and reports; it does not review code, make design calls or debug.
+  quick lookup: 50-150 Google searches across parallel subagents, 20-45 pages read in full, a cited
+  Markdown report in 5-10 minutes, no Claude or ChatGPT/Codex usage. Firing is a local file write; the
+  user's sender drives Gemini in the background (no window raised, no focus taken), so background-only
+  rules allow it. Fits: compare libraries, vendors, APIs or data sources (docs, pricing, limits,
+  licences); research a spec or rulebook before coding against it; a literature review of a
+  statistics, forecasting or ML method; known issues for a third-party error; recent releases,
+  incidents or regulation; a long paper read in full (--attach). It researches; it does not review
+  code, make design calls or debug.
 allowed-tools: Bash(python3:*)
 ---
 
