@@ -1,28 +1,29 @@
 ---
 name: gemini-consult
 description: >-
-  Use proactively, before searching the web yourself: hands a research question to a background
-  analyst (Gemini for Mac, Neon, Task mode) that runs 50-150 searches across parallel subagents, reads
-  pages in full and returns a sourced Markdown report in 5-10 minutes, spending no Claude or
-  ChatGPT/Codex usage. Fire it when a choice depends on facts outside the repo (library, vendor, API
-  contract, pricing, limits, terms, data source); before coding against an external spec, protocol,
-  format or rulebook; when work rests on a method from the literature (statistics, forecasting, ML,
-  finance) and you need its evidence or failure modes; for an error or behaviour change in a tool you
-  did not write; for recent releases, incidents or regulation; or to read a long paper or filing in
-  full (--attach). With --mention webcodex it can read the local workspace. Not for code review,
-  design calls, proofs or root causes. Answers are claims to verify against their cited pages.
+  Background Deep Research: internet research, web research, literature review and market, vendor or
+  API research, done by Gemini for Mac (Neon, Task mode) on the user's Google AI plan while you keep
+  working. Use it instead of a WebSearch/WebFetch loop whenever a research task needs more than one
+  quick lookup: it runs 50-150 Google searches across parallel subagents, reads 20-45 pages in full and
+  returns a cited Markdown research report in 5-10 minutes, spending no Claude or ChatGPT/Codex usage.
+  Research tasks it fits: compare libraries, vendors, APIs or data sources (docs, pricing, limits,
+  licences); research an external spec, protocol or rulebook before coding against it; review the
+  literature on a statistics, forecasting or ML method; find known issues and fixes for a third-party
+  error; recent releases, incidents, regulation or market news; read a long paper or filing in full
+  (--attach). It researches and reports; it does not review code, make design calls or debug.
 allowed-tools: Bash(python3:*)
 ---
 
-# gemini-consult
+# gemini-consult: background Deep Research
 
-The research side lane of open-claude-gpt. It shares nothing with chatgpt-consult: its own queue
+Deep Research for coding agents: you hand over a research question, Gemini researches the internet in
+the background and returns a cited report. The research side lane of open-claude-gpt. It shares nothing with chatgpt-consult: its own queue
 (`/private/tmp/gemini-exchange`), its own sender (a launchd agent), its own skill. Firing here never
 touches a ChatGPT round.
 
 | | chatgpt-consult | gemini-consult |
 |---|---|---|
-| Job | deep reasoning: review, design, proof, root cause | research: search, read, compare, report |
+| Job | deep reasoning: review, design, proof, root cause | Deep Research: internet research, literature review, cited report |
 | Model | ChatGPT Pro (GPT-6 Astra Pro) | Gemini 4 Neon, Task mode |
 | Depth | long thinking budget | shorter thinking, wide reading: 50-150 searches, 20-45 pages |
 | Round | ~25-90 min | ~5-10 min, up to 3 at once |
@@ -49,12 +50,12 @@ re-fire it once with a new `--request-key`. `still_running`: re-arm the same awa
 Any agent, subagent or nested subagent may fire and await at the same time: each round is its own
 Task chat in Gemini, and each caller holds only its own rid.
 
-## When to fire: the moments that pay
+## When to fire: the research jobs that pay
 
-Fire at the moment the question appears, not after you have searched yourself. A round costs one
-command; your own WebSearch costs context and reads only snippets.
+Fire at the moment the research question appears, not after you have searched yourself. A Deep
+Research round costs one command; your own WebSearch costs context and reads only snippets.
 
-| You are about to... | Ask Gemini for |
+| You are about to... | Research job: ask Gemini for |
 |---|---|
 | pick a library, vendor, model or data feed | a comparison table from primary docs: limits, pricing, license, maintenance, known issues |
 | code against an API, protocol, file format or rulebook | the exact contract, its edge cases and recent changes, quoted from the spec |

@@ -181,7 +181,7 @@ CGC_AUTO_MODEL=0        # OFF: don't touch the picker, send on whatever is shown
 
 Per-consult override: `--model "High"` / `--model skip`, `--model-family "GPT-5.6 Sol"` / `--model-family skip`. An older build with no model radios ignores the family setting instead of refusing.
 
-## Side lane: Gemini research on macOS (optional)
+## Side lane: background Deep Research with Gemini on macOS (optional)
 
 > **Update, December 2026.** OpenAI merged ChatGPT and Codex usage into one weekly allowance on
 > 2026-12-14. Every ChatGPT consult round now spends the same pool as your Codex work; only Instant
@@ -190,16 +190,17 @@ Per-consult override: `--model "High"` / `--model skip`, `--model-family "GPT-5.
 > Neon gets a smaller thinking budget than ChatGPT Pro did, so it is a stand-in for investigation and
 > evidence-gathering, not a replacement for Pro's reasoning.
 
-A second, independent lane for **search-heavy research** on the Google AI plan. It drives the Gemini
-for Mac app (Gemini 4 Neon, Task mode) in the background and returns a sourced Markdown report,
-typically in 5-10 minutes, without spending the ChatGPT/Codex allowance. One round splits its
-question across parallel subagents that run 50-150 searches and read 20-45 pages in full.
+A second, independent lane for **background Deep Research**: internet research, literature reviews
+and vendor, API and market research, on the Google AI plan. It drives the Gemini for Mac app (Gemini 4
+Neon, Task mode) in the background and returns a cited Markdown research report, typically in 5-10
+minutes, without spending the ChatGPT/Codex allowance. One round splits its question across parallel
+subagents that run 50-150 searches and read 20-45 pages in full.
 
-It is a stand-in, not an equal. Neon reasons less deeply than ChatGPT Pro, so the lane gathers and
-compares evidence: library, vendor and data-feed choices, API contracts and specs, the literature on
-a method (which approaches win, on what data, and how they fail), pricing and limits, error reports
-and fixes, recent releases and incidents, long papers and filings. Reviews, design decisions, proofs
-and root causes stay with Claude and its reviewers.
+It is a researcher, not a reviewer. Neon reasons less deeply than ChatGPT Pro, so the lane does the
+research jobs: library, vendor and data-feed research, API contracts and specs, literature reviews of
+a method (which approaches win, on what data, and how they fail), pricing and limits, issue research
+on third-party errors, news on recent releases and incidents, long papers and filings. Code reviews,
+design decisions, proofs and root causes stay with Claude and its reviewers.
 
 The two lanes share nothing: separate skills (`chatgpt-consult`, `gemini-consult`), queues and
 launchd senders. Turning one on or off never touches the other. The Gemini lane is opt-in:
@@ -213,8 +214,10 @@ gemini/uninstall.sh        # removes all three; the ChatGPT lane is untouched
 
 The switch and `GC_PARALLEL` (rounds in flight, default 3) live in the lane's own config file,
 `~/.config/gemini-consult/config`; an environment variable of the same name overrides it. The
-SessionStart note (`gemini/ACTIVATION.md`) tells each session when to fire the lane, so agents use
-it unprompted, and says the lane is off while it is.
+SessionStart note (`gemini/ACTIVATION.md`) tells each session which research jobs to hand to the
+lane, so agents use it unprompted, and says the lane is off while it is. If you also run the
+openai-decisions hooks, `DECISION_CONSULT_MODE=gemini` makes their consult hint suggest a Deep
+Research round whenever an agent's message shows an open research need.
 
 It needs macOS, the Gemini app signed in, and Accessibility permission for the lane's `gax` driver.
 Every round carries one fixed research prompt, so the caller writes only the question. The prompt

@@ -54,6 +54,10 @@ releases until it stabilizes.
 - **Answers built to be checked.** The answer opens with a short actionable summary and a table of
   the 5-10 load-bearing claims, each with its source link, where in the source it appears, and a
   short quote; every number carries the setting it was measured in.
+- **Described as Deep Research.** The skill description, the SessionStart note and the README now name
+  the lane by the research jobs agents already know: background Deep Research, internet research,
+  literature reviews, vendor, spec, issue and news research. They no longer read like the ChatGPT
+  lane's review and design consults, which agents did not map to research tasks.
 - **No unattended approvals.** Gemini holds a sandbox command it flags as unsafe until someone presses
   Allow; on 2026-12-16 that stalled one round (a script calling a web API) until it timed out. The
   template now keeps research on Gemini's own search and page tools, forbids network code, and has
